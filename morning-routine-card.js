@@ -1,6 +1,7 @@
 import { LitElement, html, css } from "https://cdn.jsdelivr.net/gh/lit/dist@2/all/lit-all.min.js";
 
-// Morning Routine Card v2.17.0 - history shows the reward image of each day (the story), with the photo beside it
+// Morning Routine Card v2.17.1 - history always reads the current transcription (no browser cache)
+// v2.17.0 - history shows the reward image of each day (the story), with the photo beside it
 // v2.16.0 - history: larger dialog, overview of several days with photo and what was said at breakfast
 // v2.15.1 - the things-to-take chip is always there ("Nada para levar" when empty)
 // v2.15.0 - todo + todo_prefix: things to take (open todo items with the child's prefix) next to the agenda
@@ -13,7 +14,7 @@ import { LitElement, html, css } from "https://cdn.jsdelivr.net/gh/lit/dist@2/al
 // v2.11.0 - Reward image generated from the photo, "medalha do dia" fallback and streak
 // (needs the Morning Routine integration v2.13.0+ for the new reward type and the streak; older versions keep working)
 
-const CARD_VERSION = "2.17.0";
+const CARD_VERSION = "2.17.1";
 
 // ---------------------------------------------------------------------------
 // Games: full-screen frame
@@ -1856,6 +1857,7 @@ class MorningRoutineCard extends LitElement {
         this._historyIndex = 0;
         this._historyView = 'grid';
         this._historyShown = 12;
+        this._historyStamp = Date.now();
         this._transcriptions = {};
 
         // Fetch history from integration
@@ -2021,7 +2023,8 @@ class MorningRoutineCard extends LitElement {
         if (!entry || !entry.transcription || entry.date in this._transcriptions) return;
         const dateKey = entry.date;
         this._transcriptions[dateKey] = '';  // pending: fetched once
-        fetch(entry.transcription)
+        // /local files are cached by the browser for a long time: a re-made transcription must not show the old text
+        fetch(`${entry.transcription}?v=${this._historyStamp || ''}`, { cache: 'no-store' })
             .then((response) => (response.ok ? response.text() : ''))
             .then((text) => {
                 this._transcriptions[dateKey] = (text || '').trim();
