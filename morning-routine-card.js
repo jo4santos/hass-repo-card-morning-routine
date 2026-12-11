@@ -1,6 +1,7 @@
 import { LitElement, html, css } from "https://cdn.jsdelivr.net/gh/lit/dist@2/all/lit-all.min.js";
 
-// Morning Routine Card v2.17.1 - history always reads the current transcription (no browser cache)
+// Morning Routine Card v2.18.0 - history: "O que mais come", a bar chart counted from the breakfast transcriptions
+// v2.17.1 - history always reads the current transcription (no browser cache)
 // v2.17.0 - history shows the reward image of each day (the story), with the photo beside it
 // v2.16.0 - history: larger dialog, overview of several days with photo and what was said at breakfast
 // v2.15.1 - the things-to-take chip is always there ("Nada para levar" when empty)
@@ -14,7 +15,7 @@ import { LitElement, html, css } from "https://cdn.jsdelivr.net/gh/lit/dist@2/al
 // v2.11.0 - Reward image generated from the photo, "medalha do dia" fallback and streak
 // (needs the Morning Routine integration v2.13.0+ for the new reward type and the streak; older versions keep working)
 
-const CARD_VERSION = "2.17.1";
+const CARD_VERSION = "2.18.0";
 
 // ---------------------------------------------------------------------------
 // Games: full-screen frame
@@ -1858,6 +1859,7 @@ class MorningRoutineCard extends LitElement {
         this._historyView = 'grid';
         this._historyShown = 12;
         this._historyStamp = Date.now();
+        this._transcriptionsDone = 0;
         this._transcriptions = {};
 
         // Fetch history from integration
@@ -1915,23 +1917,28 @@ class MorningRoutineCard extends LitElement {
             return html``;
         }
         const day = this._historyView === 'day';
+        const stats = this._historyView === 'stats';
         return html`
             <div class="history-modal">
                 <div class="history-modal-header">
                     <h2>Histórico · ${this._historyChild.name}</h2>
                     <div class="history-header-actions">
-                        ${day ? html`
+                        ${day || stats ? html`
                             <button class="history-pill" @click=${this._showHistoryGrid}>
                                 <ha-icon icon="mdi:view-grid-outline"></ha-icon><span>Todos os dias</span>
                             </button>
-                        ` : ''}
+                        ` : html`
+                            <button class="history-pill" @click=${this._showHistoryStats}>
+                                <ha-icon icon="mdi:chart-bar"></ha-icon><span>O que mais come</span>
+                            </button>
+                        `}
                         <mwc-icon-button @click=${this._closeHistoryModal}>
                             <ha-icon icon="mdi:close"></ha-icon>
                         </mwc-icon-button>
                     </div>
                 </div>
                 <div class="history-content">
-                    ${day ? this._renderHistoryDay() : this._renderHistoryGrid()}
+                    ${day ? this._renderHistoryDay() : stats ? this._renderHistoryStats() : this._renderHistoryGrid()}
                 </div>
             </div>
         `;
@@ -2028,9 +2035,86 @@ class MorningRoutineCard extends LitElement {
             .then((response) => (response.ok ? response.text() : ''))
             .then((text) => {
                 this._transcriptions[dateKey] = (text || '').trim();
-                this.requestUpdate();
             })
-            .catch(() => {});
+            .catch(() => {})
+            .then(() => {
+                this._transcriptionsDone = (this._transcriptionsDone || 0) + 1;
+                this.requestUpdate();
+            });
+    }
+
+    // v2.18.0: what the child eats most, counted from the breakfast transcriptions of every day
+    _showHistoryStats() {
+        this._historyView = 'stats';
+        this._historyData.forEach((entry) => this._ensureTranscription(entry));
+        this.requestUpdate();
+    }
+
+    _breakfastFoods(text) {
+        const t = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        if (!t.trim()) return [];
+        const groups = [
+            ['Torradas', /torrad/],
+            ['Pão', /\bpao|paozinho|sandes|\btosta/],
+            ['Cereais', /cereai|cereal|chocapic|nestum|\bpapa|aveia|granola/],
+            ['Ovos', /\bovos?\b|omelet/],
+            ['Leite', /\bleite/],
+            ['Iogurte', /iogurt/],
+            ['Fruta', /fruta|banana|\bmaca\b|morango|laranja|\bpera\b|\buvas?\b|kiwi|melao|tangerina|clementina/],
+            ['Panquecas', /panqueca|crepe|waffle/],
+            ['Bolachas e bolos', /bolach|\bbolo|croissant|biscoit|queque/],
+            ['Queijo ou fiambre', /queijo|fiambre/],
+            ['Manteiga', /manteiga/],
+            ['Chocolate', /chocolate|nutella/],
+        ];
+        const found = groups.filter((g) => g[1].test(t)).map((g) => g[0]);
+        if (!found.length && /\bnada\b|nao comi|nao tomei/.test(t)) return ['Nada'];
+        return found.length ? found : ['Outras respostas'];
+    }
+
+    _renderHistoryStats() {
+        const withText = this._historyData.filter((entry) => entry.transcription);
+        const loaded = withText.filter((entry) => this._transcriptions[entry.date]);
+        const pending = withText.length - (this._transcriptionsDone || 0);
+        const counts = {};
+        const others = {};
+        loaded.forEach((entry) => {
+            const text = this._transcriptions[entry.date];
+            this._breakfastFoods(text).forEach((food) => {
+                counts[food] = (counts[food] || 0) + 1;
+                if (food === 'Outras respostas') others[text] = (others[text] || 0) + 1;
+            });
+        });
+        const rows = Object.entries(counts).sort((a, b) => (a[0] === 'Outras respostas') - (b[0] === 'Outras respostas') || b[1] - a[1]);
+        const max = rows.reduce((m, r) => Math.max(m, r[1]), 1);
+        const days = loaded.length;
+        const color = (this._historyChild && this._historyChild.color) || 'var(--primary-color)';
+        const dates = loaded.map((entry) => entry.date).sort();
+        const otherList = Object.entries(others).sort((a, b) => b[1] - a[1]).slice(0, 8);
+        return html`
+            <div class="history-stats">
+                <p class="history-stats-sub">
+                    ${pending > 0 ? `A ler as gravações… faltam ${pending}.` : days
+                        ? `${days} dias com pequeno-almoço contado, de ${this._formatHistoryDay(dates[0])} a ${this._formatHistoryDay(dates[dates.length - 1])}. Um dia pode contar para mais de uma coisa.`
+                        : 'Ainda não há pequenos-almoços com texto.'}
+                </p>
+                ${rows.map((row) => html`
+                    <div class="history-bar-row">
+                        <span class="history-bar-label">${row[0]}</span>
+                        <div class="history-bar-track">
+                            <div class="history-bar-fill ${row[0] === 'Outras respostas' || row[0] === 'Nada' ? 'muted' : ''}" style="width:${Math.max(2, Math.round(row[1] / max * 100))}%;background:${row[0] === 'Outras respostas' || row[0] === 'Nada' ? '' : color}"></div>
+                        </div>
+                        <span class="history-bar-value">${row[1]}<small>${days ? ` · ${Math.round(row[1] / days * 100)}%` : ''}</small></span>
+                    </div>
+                `)}
+                ${otherList.length ? html`
+                    <h3 class="history-stats-title">Outras respostas mais frequentes</h3>
+                    <ul class="history-stats-others">
+                        ${otherList.map((o) => html`<li>“${o[0]}”${o[1] > 1 ? html` <small>× ${o[1]}</small>` : ''}</li>`)}
+                    </ul>
+                ` : ''}
+            </div>
+        `;
     }
 
     _openHistoryDay(index) {
@@ -3232,6 +3316,19 @@ class MorningRoutineCard extends LitElement {
         .history-more { margin: 16px auto 0; display: flex; }
         .history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
         .history-tile { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 12px; border: 0; border-radius: 14px; background: var(--secondary-background-color); color: var(--primary-text-color); font: inherit; text-align: left; cursor: pointer; }
+        /* v2.18.0: what the child eats most */
+        .history-stats { display: flex; flex-direction: column; gap: 10px; max-width: 820px; margin: 0 auto; }
+        .history-stats-sub { margin: 0 0 6px; color: var(--secondary-text-color); font-size: 14px; }
+        .history-bar-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 84px; align-items: center; gap: 12px; }
+        .history-bar-label { font-size: 15px; font-weight: 500; }
+        .history-bar-track { height: 26px; border-radius: 8px; background: var(--secondary-background-color); overflow: hidden; }
+        .history-bar-fill { height: 100%; border-radius: 8px; background: var(--primary-color); }
+        .history-bar-fill.muted { background: var(--disabled-text-color, #8087a2); }
+        .history-bar-value { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .history-bar-value small { font-weight: 400; color: var(--secondary-text-color); }
+        .history-stats-title { margin: 14px 0 0; font-size: 15px; }
+        .history-stats-others { margin: 0; padding-left: 18px; color: var(--secondary-text-color); font-size: 14px; line-height: 1.6; }
+        @media (max-width: 760px) { .history-bar-row { grid-template-columns: 104px minmax(0, 1fr) 70px; gap: 8px; } .history-bar-label, .history-bar-value { font-size: 14px; } }
         .history-tile-media { position: relative; }
         .history-tile-inset { position: absolute; right: 6px; bottom: 6px; width: 34% !important; border: 2px solid var(--secondary-background-color); border-radius: 8px !important; }
         .history-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
