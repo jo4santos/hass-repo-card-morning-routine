@@ -1,6 +1,7 @@
 import { LitElement, html, css } from "https://cdn.jsdelivr.net/gh/lit/dist@2/all/lit-all.min.js";
 
-// Morning Routine Card v2.15.1 - the things-to-take chip is always there ("Nada para levar" when empty)
+// Morning Routine Card v2.16.0 - history: larger dialog, overview of several days with photo and what was said at breakfast
+// v2.15.1 - the things-to-take chip is always there ("Nada para levar" when empty)
 // v2.15.0 - todo + todo_prefix: things to take (open todo items with the child's prefix) next to the agenda
 // v2.14.3 - avatar style: gap between the children's cards follows the dashboard grid
 // v2.14.2 - avatar style: sections use the theme's card border and radius
@@ -11,7 +12,7 @@ import { LitElement, html, css } from "https://cdn.jsdelivr.net/gh/lit/dist@2/al
 // v2.11.0 - Reward image generated from the photo, "medalha do dia" fallback and streak
 // (needs the Morning Routine integration v2.13.0+ for the new reward type and the streak; older versions keep working)
 
-const CARD_VERSION = "2.15.1";
+const CARD_VERSION = "2.16.0";
 
 // ---------------------------------------------------------------------------
 // Games: full-screen frame
@@ -1852,6 +1853,8 @@ class MorningRoutineCard extends LitElement {
     async _showHistoryModal(child) {
         this._historyChild = child;
         this._historyIndex = 0;
+        this._historyView = 'grid';
+        this._historyShown = 12;
         this._transcriptions = {};
 
         // Fetch history from integration
@@ -1868,9 +1871,6 @@ class MorningRoutineCard extends LitElement {
             this._showHistory = true;
             this.requestUpdate();
 
-            // Load transcription for first day
-            await this.updateComplete;
-            this._loadTranscriptionForCurrentDay();
         } catch (error) {
             console.error('Failed to load history:', error);
         }
@@ -1889,8 +1889,6 @@ class MorningRoutineCard extends LitElement {
         if (this._historyIndex < this._historyData.length - 1) {
             this._historyIndex++;
             this.requestUpdate();
-            // Load transcription for new day
-            this._loadTranscriptionForCurrentDay();
         }
     }
 
@@ -1898,40 +1896,7 @@ class MorningRoutineCard extends LitElement {
         if (this._historyIndex > 0) {
             this._historyIndex--;
             this.requestUpdate();
-            // Load transcription for new day
-            this._loadTranscriptionForCurrentDay();
         }
-    }
-
-    _loadTranscriptionForCurrentDay() {
-        const currentEntry = this._historyData[this._historyIndex];
-        if (!currentEntry || !currentEntry.transcription) {
-            return;
-        }
-
-        const dateKey = currentEntry.date;
-
-        // Check if already loaded
-        if (this._transcriptions[dateKey]) {
-            return;
-        }
-
-        // Fetch transcription
-        fetch(currentEntry.transcription)
-            .then(response => {
-                if (response.ok) {
-                    return response.text();
-                }
-                throw new Error('Transcription not found');
-            })
-            .then(text => {
-                this._transcriptions[dateKey] = text;
-                this.requestUpdate();
-            })
-            .catch(() => {
-                // Transcription not ready yet, mark as pending
-                this._transcriptions[dateKey] = null;
-            });
     }
 
     _formatHistoryDate(dateStr) {
@@ -1946,70 +1911,133 @@ class MorningRoutineCard extends LitElement {
         if (!this._showHistory || !this._historyChild || this._historyData.length === 0) {
             return html``;
         }
-
-        const currentEntry = this._historyData[this._historyIndex];
-        const hasPhoto = currentEntry.photo;
-        const hasAudio = currentEntry.audio;
-        const dateKey = currentEntry.date;
-
-        // Load transcription if not already loaded
-        if (currentEntry.transcription && !(dateKey in this._transcriptions)) {
-            this._loadTranscriptionForCurrentDay();
-        }
-
-        const transcriptionText = this._transcriptions[dateKey];
-
+        const day = this._historyView === 'day';
         return html`
             <div class="history-modal">
                 <div class="history-modal-header">
-                    <h2>📅 Histórico - ${this._historyChild.name}</h2>
-                    <mwc-icon-button @click=${this._closeHistoryModal}>
-                        <ha-icon icon="mdi:close"></ha-icon>
-                    </mwc-icon-button>
+                    <h2>Histórico · ${this._historyChild.name}</h2>
+                    <div class="history-header-actions">
+                        ${day ? html`
+                            <button class="history-pill" @click=${this._showHistoryGrid}>
+                                <ha-icon icon="mdi:view-grid-outline"></ha-icon><span>Todos os dias</span>
+                            </button>
+                        ` : ''}
+                        <mwc-icon-button @click=${this._closeHistoryModal}>
+                            <ha-icon icon="mdi:close"></ha-icon>
+                        </mwc-icon-button>
+                    </div>
                 </div>
                 <div class="history-content">
-                    <div class="history-navigation">
-                        <mwc-icon-button
-                            ?disabled=${this._historyIndex >= this._historyData.length - 1}
-                            @click=${this._previousHistoryDay}>
-                            <ha-icon icon="mdi:chevron-left"></ha-icon>
-                        </mwc-icon-button>
-                        <span class="history-date">${this._formatHistoryDate(currentEntry.date)}</span>
-                        <mwc-icon-button
-                            ?disabled=${this._historyIndex <= 0}
-                            @click=${this._nextHistoryDay}>
-                            <ha-icon icon="mdi:chevron-right"></ha-icon>
-                        </mwc-icon-button>
-                    </div>
-                    <div class="history-media" data-date="${dateKey}">
-                        ${hasAudio ? html`
-                            <div class="history-audio-container">
-                                <h3>🎤 Áudio do Pequeno-Almoço</h3>
-                                <audio controls autoplay preload="metadata" src="${currentEntry.audio}?date=${dateKey}">
-                                    O teu navegador não suporta áudio.
-                                </audio>
-                                ${transcriptionText ? html`
-                                    <div class="transcription-box">
-                                        <h4>📝 Transcrição:</h4>
-                                        <p>${transcriptionText}</p>
-                                    </div>
-                                ` : currentEntry.transcription ? html`
-                                    <p class="transcription-loading">⏳ A carregar transcrição...</p>
-                                ` : html`
-                                    <p class="transcription-loading">⏳ A transcrever áudio...</p>
-                                `}
-                            </div>
-                        ` : html`<p class="no-media">Sem áudio disponível</p>`}
-                        ${hasPhoto ? html`
-                            <div class="history-photo-container">
-                                <h3>📸 Foto do Dia</h3>
-                                <img src="${currentEntry.photo}" alt="Foto do ${this._formatHistoryDate(currentEntry.date)}" />
-                            </div>
-                        ` : html`<p class="no-media">Sem foto disponível</p>`}
-                    </div>
+                    ${day ? this._renderHistoryDay() : this._renderHistoryGrid()}
                 </div>
             </div>
         `;
+    }
+
+    // v2.16.0: overview with several days at once (photo, date and what the child said at breakfast)
+    _renderHistoryGrid() {
+        const shown = this._historyData.slice(0, this._historyShown || 12);
+        const more = this._historyData.length - shown.length;
+        shown.forEach((entry) => this._ensureTranscription(entry));
+        return html`
+            <div class="history-grid">
+                ${shown.map((entry, index) => {
+                    const text = this._transcriptions[entry.date];
+                    return html`
+                        <button class="history-tile" @click=${() => this._openHistoryDay(index)}>
+                            ${entry.photo
+                                ? html`<img loading="lazy" src="${entry.photo}" alt="" />`
+                                : html`<div class="history-tile-empty"><ha-icon icon="mdi:image-off-outline"></ha-icon></div>`}
+                            <span class="history-tile-date">${this._formatHistoryDay(entry.date)}</span>
+                            ${text
+                                ? html`<span class="history-tile-text">“${text}”</span>`
+                                : html`<span class="history-tile-text muted">${entry.audio ? (entry.transcription ? '…' : 'Gravação sem texto') : 'Sem gravação'}</span>`}
+                        </button>
+                    `;
+                })}
+            </div>
+            ${more > 0 ? html`
+                <button class="history-pill history-more" @click=${this._showMoreHistory}>
+                    <ha-icon icon="mdi:chevron-down"></ha-icon><span>Ver dias mais antigos (${more})</span>
+                </button>
+            ` : ''}
+        `;
+    }
+
+    _renderHistoryDay() {
+        const currentEntry = this._historyData[this._historyIndex];
+        const dateKey = currentEntry.date;
+        this._ensureTranscription(currentEntry);
+        const transcriptionText = this._transcriptions[dateKey];
+        return html`
+            <div class="history-navigation">
+                <mwc-icon-button
+                    ?disabled=${this._historyIndex >= this._historyData.length - 1}
+                    @click=${this._previousHistoryDay}>
+                    <ha-icon icon="mdi:chevron-left"></ha-icon>
+                </mwc-icon-button>
+                <span class="history-date">${this._formatHistoryDay(currentEntry.date, true)}</span>
+                <mwc-icon-button
+                    ?disabled=${this._historyIndex <= 0}
+                    @click=${this._nextHistoryDay}>
+                    <ha-icon icon="mdi:chevron-right"></ha-icon>
+                </mwc-icon-button>
+            </div>
+            <div class="history-media history-day" data-date="${dateKey}">
+                <div class="history-photo-container">
+                    ${currentEntry.photo
+                        ? html`<img src="${currentEntry.photo}" alt="Foto de ${this._formatHistoryDate(currentEntry.date)}" />`
+                        : html`<p class="no-media">Sem foto neste dia</p>`}
+                </div>
+                <div class="history-audio-container">
+                    <h3>O que contou ao pequeno-almoço</h3>
+                    ${transcriptionText ? html`<p class="history-story">“${transcriptionText}”</p>` : ''}
+                    ${currentEntry.audio ? html`
+                        <audio controls preload="metadata" src="${currentEntry.audio}?date=${dateKey}">
+                            O teu navegador não suporta áudio.
+                        </audio>
+                        ${transcriptionText ? '' : html`<p class="transcription-loading">${currentEntry.transcription ? 'A carregar o texto…' : 'Esta gravação não tem texto.'}</p>`}
+                    ` : html`<p class="no-media">Sem gravação neste dia</p>`}
+                </div>
+            </div>
+        `;
+    }
+
+    _ensureTranscription(entry) {
+        if (!entry || !entry.transcription || entry.date in this._transcriptions) return;
+        const dateKey = entry.date;
+        this._transcriptions[dateKey] = '';  // pending: fetched once
+        fetch(entry.transcription)
+            .then((response) => (response.ok ? response.text() : ''))
+            .then((text) => {
+                this._transcriptions[dateKey] = (text || '').trim();
+                this.requestUpdate();
+            })
+            .catch(() => {});
+    }
+
+    _openHistoryDay(index) {
+        this._historyIndex = index;
+        this._historyView = 'day';
+        this.requestUpdate();
+    }
+
+    _showHistoryGrid() {
+        this._historyView = 'grid';
+        this.requestUpdate();
+    }
+
+    _showMoreHistory() {
+        this._historyShown = (this._historyShown || 12) + 12;
+        this.requestUpdate();
+    }
+
+    _formatHistoryDay(dateStr, long = false) {
+        const date = new Date(Number(dateStr.substring(0, 4)), Number(dateStr.substring(4, 6)) - 1, Number(dateStr.substring(6, 8)));
+        const text = date.toLocaleDateString('pt-PT', long
+            ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
+            : { weekday: 'short', day: 'numeric', month: 'short', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+        return text.charAt(0).toUpperCase() + text.slice(1);
     }
 
     static styles = css`
@@ -3179,7 +3207,24 @@ class MorningRoutineCard extends LitElement {
         /* Stable dialog sizes (v2.10.1): the <dialog> shrink-wraps its content, so percentage widths
            collapsed until the camera stream or the photo had loaded and then jumped. Size against the
            viewport instead and reserve the media area up front. */
-        .history-modal { width: min(600px, 92vw); max-width: none; }
+        .history-modal { width: min(1100px, 96vw); max-width: none; max-height: 92vh; max-height: 92dvh; }
+        /* v2.16.0: larger history dialog with an overview of several days */
+        .history-header-actions { display: flex; align-items: center; gap: 8px; }
+        .history-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--secondary-background-color); color: var(--primary-text-color); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+        .history-pill ha-icon { --mdc-icon-size: 20px; }
+        .history-more { margin: 16px auto 0; display: flex; }
+        .history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+        .history-tile { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 12px; border: 0; border-radius: 14px; background: var(--secondary-background-color); color: var(--primary-text-color); font: inherit; text-align: left; cursor: pointer; }
+        .history-tile img, .history-tile-empty { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: var(--card-background-color); }
+        .history-tile-empty { display: flex; align-items: center; justify-content: center; color: var(--secondary-text-color); }
+        .history-tile-date { font-size: 14px; font-weight: 600; padding: 0 4px; }
+        .history-tile-text { font-size: 14px; line-height: 1.35; padding: 0 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+        .history-tile-text.muted { color: var(--secondary-text-color); font-size: 13px; }
+        .history-day { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+        .history-day .history-photo-container { padding: 8px; }
+        .history-day .history-photo-container img { max-height: 66vh; object-fit: contain; }
+        .history-story { margin: 0 0 14px; font-size: 22px; line-height: 1.4; color: var(--primary-text-color); }
+        @media (max-width: 760px) { .history-day { grid-template-columns: 1fr; } .history-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .history-story { font-size: 18px; } }
         /* v2.11.2: wider camera dialog; the preview shows the whole camera frame (what the photo will contain), never a crop */
         .camera-modal { width: min(900px, 94vw); max-width: none; max-height: 96vh; max-height: 96dvh; }
         .confirm-modal { width: min(500px, 92vw); max-width: none; }
