@@ -1,6 +1,7 @@
 import { LitElement, html, css } from "https://cdn.jsdelivr.net/gh/lit/dist@2/all/lit-all.min.js";
 
-// Morning Routine Card v2.16.0 - history: larger dialog, overview of several days with photo and what was said at breakfast
+// Morning Routine Card v2.17.0 - history shows the reward image of each day (the story), with the photo beside it
+// v2.16.0 - history: larger dialog, overview of several days with photo and what was said at breakfast
 // v2.15.1 - the things-to-take chip is always there ("Nada para levar" when empty)
 // v2.15.0 - todo + todo_prefix: things to take (open todo items with the child's prefix) next to the agenda
 // v2.14.3 - avatar style: gap between the children's cards follows the dashboard grid
@@ -12,7 +13,7 @@ import { LitElement, html, css } from "https://cdn.jsdelivr.net/gh/lit/dist@2/al
 // v2.11.0 - Reward image generated from the photo, "medalha do dia" fallback and streak
 // (needs the Morning Routine integration v2.13.0+ for the new reward type and the streak; older versions keep working)
 
-const CARD_VERSION = "2.16.0";
+const CARD_VERSION = "2.17.0";
 
 // ---------------------------------------------------------------------------
 // Games: full-screen frame
@@ -1945,8 +1946,11 @@ class MorningRoutineCard extends LitElement {
                     const text = this._transcriptions[entry.date];
                     return html`
                         <button class="history-tile" @click=${() => this._openHistoryDay(index)}>
-                            ${entry.photo
-                                ? html`<img loading="lazy" src="${entry.photo}" alt="" />`
+                            ${entry.reward || entry.photo
+                                ? html`<div class="history-tile-media">
+                                    <img loading="lazy" src="${entry.reward || entry.photo}" alt="" />
+                                    ${entry.reward && entry.photo ? html`<img class="history-tile-inset" loading="lazy" src="${entry.photo}" alt="" />` : ''}
+                                  </div>`
                                 : html`<div class="history-tile-empty"><ha-icon icon="mdi:image-off-outline"></ha-icon></div>`}
                             <span class="history-tile-date">${this._formatHistoryDay(entry.date)}</span>
                             ${text
@@ -1985,10 +1989,19 @@ class MorningRoutineCard extends LitElement {
             </div>
             <div class="history-media history-day" data-date="${dateKey}">
                 <div class="history-photo-container">
-                    ${currentEntry.photo
-                        ? html`<img src="${currentEntry.photo}" alt="Foto de ${this._formatHistoryDate(currentEntry.date)}" />`
-                        : html`<p class="no-media">Sem foto neste dia</p>`}
+                    ${currentEntry.reward
+                        ? html`<img src="${currentEntry.reward}" alt="História de ${this._formatHistoryDate(currentEntry.date)}" />`
+                        : currentEntry.photo
+                            ? html`<img src="${currentEntry.photo}" alt="Foto de ${this._formatHistoryDate(currentEntry.date)}" />`
+                            : html`<p class="no-media">Sem imagem neste dia</p>`}
                 </div>
+                <div class="history-side">
+                ${currentEntry.reward && currentEntry.photo ? html`
+                    <div class="history-photo-container history-photo-small">
+                        <h3>Foto do dia</h3>
+                        <img src="${currentEntry.photo}" alt="Foto de ${this._formatHistoryDate(currentEntry.date)}" />
+                    </div>
+                ` : ''}
                 <div class="history-audio-container">
                     <h3>O que contou ao pequeno-almoço</h3>
                     ${transcriptionText ? html`<p class="history-story">“${transcriptionText}”</p>` : ''}
@@ -1998,6 +2011,7 @@ class MorningRoutineCard extends LitElement {
                         </audio>
                         ${transcriptionText ? '' : html`<p class="transcription-loading">${currentEntry.transcription ? 'A carregar o texto…' : 'Esta gravação não tem texto.'}</p>`}
                     ` : html`<p class="no-media">Sem gravação neste dia</p>`}
+                </div>
                 </div>
             </div>
         `;
@@ -3215,6 +3229,11 @@ class MorningRoutineCard extends LitElement {
         .history-more { margin: 16px auto 0; display: flex; }
         .history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
         .history-tile { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 12px; border: 0; border-radius: 14px; background: var(--secondary-background-color); color: var(--primary-text-color); font: inherit; text-align: left; cursor: pointer; }
+        .history-tile-media { position: relative; }
+        .history-tile-inset { position: absolute; right: 6px; bottom: 6px; width: 34% !important; border: 2px solid var(--secondary-background-color); border-radius: 8px !important; }
+        .history-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+        .history-day .history-photo-small { padding: 16px; }
+        .history-day .history-photo-small img { max-height: 30vh; }
         .history-tile img, .history-tile-empty { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: var(--card-background-color); }
         .history-tile-empty { display: flex; align-items: center; justify-content: center; color: var(--secondary-text-color); }
         .history-tile-date { font-size: 14px; font-weight: 600; padding: 0 4px; }
